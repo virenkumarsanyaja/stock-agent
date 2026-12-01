@@ -1,5 +1,5 @@
 // Keeps the launch screen and icon on the phone so the app opens instantly; the stock app itself always loads live.
-const CACHE = "stock-agent-v1";
+const CACHE = "stock-agent-v2";
 const FILES = ["./", "index.html", "apple-touch-icon.png", "icon-192.png", "manifest.webmanifest"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener("activate", e => {
