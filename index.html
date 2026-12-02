@@ -45,7 +45,15 @@
   var ORIGIN = /^https:\/\/([a-z0-9-]+\.)*streamlit\.app$/;
   var k = "";
   try { k = localStorage.getItem(KEY) || ""; } catch (e) {}
-  var url = APP + "?embed=true" + (k ? "&k=" + encodeURIComponent(k) : "");
+  var PAGE = "sa_page";               // the page you had open: reopened if iOS closed the app less than an hour ago
+  var pg = "";
+  try {
+    var sp = JSON.parse(localStorage.getItem(PAGE) || "null");
+    if (sp && sp.p && Date.now() - sp.t < 60 * 60 * 1000) {
+      pg = "&p=" + encodeURIComponent(sp.p) + (sp.s ? "&s=" + encodeURIComponent(sp.s) : "");
+    }
+  } catch (e) {}
+  var url = APP + "?embed=true" + (k ? "&k=" + encodeURIComponent(k) : "") + pg;
   var frame = document.getElementById("app"), splash = document.getElementById("splash");
   var open = document.getElementById("open");
   open.href = APP + (k ? "?k=" + encodeURIComponent(k) : "");
@@ -59,7 +67,14 @@
   setTimeout(hide, 45000);
   // The app sends its 10-hour login key here after you sign in, so the next launch skips the password.
   window.addEventListener("message", function (ev) {
-    if (!ORIGIN.test(ev.origin) || !ev.data || ev.data.type !== "sa-login") { return; }
+    if (!ORIGIN.test(ev.origin) || !ev.data) { return; }
+    if (ev.data.type === "sa-page") {
+      try {
+        localStorage.setItem(PAGE, JSON.stringify({p: String(ev.data.p || ""), s: String(ev.data.s || ""), t: Date.now()}));
+      } catch (e) {}
+      return;
+    }
+    if (ev.data.type !== "sa-login") { return; }
     try {
       if (ev.data.k) { localStorage.setItem(KEY, String(ev.data.k)); } else { localStorage.removeItem(KEY); }
     } catch (e) {}
