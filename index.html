@@ -59,12 +59,14 @@
   <a id="open" href="#">Open in Safari instead</a>
 </div>
 <iframe id="app" title="Stock Agent" allow="clipboard-write"></iframe>
-<div id="badge">Show the number of your price alerts that have hit on the app icon?
+<div id="badge">Get your stock alerts as iPhone notifications? (The app icon also shows how many price alerts have hit.)
   <div><button id="bno">No thanks</button><button class="y" id="byes">Allow</button></div></div>
 <script>
 (function () {
   var APP = "https://virenshare.streamlit.app/";
-  var KEY = "sa_login", PAGE = "sa_page", SNAP = "sa_snap", ASK = "sa_badge_ask";
+  var KEY = "sa_login", PAGE = "sa_page", SNAP = "sa_snap", ASK = "sa_badge_ask", PUSHED = "sa_push_saved";
+  // public half of the notification key (the private half is the GitHub secret VAPID_PRIVATE_KEY): must match it
+  var PUSH_KEY = "BG6RDd61lRfx6GJPy6MYSPb4pIUNqoP6ugWZiMTXQ3ZVie2VSxlHpI796kGMMtC6EBAI7LTdMx4wH08Nky-uuJY";
   var ORIGIN = /^https:\/\/([a-z0-9-]+\.)*streamlit\.app$/;
   var get = function (k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
   var put = function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} };
@@ -121,22 +123,46 @@
     retry.className = "on";
     splash.classList.remove("gone");
   }
-  frame.addEventListener("load", function () { if (navigator.onLine) { loaded = true; setTimeout(hide, 600); } });
+  frame.addEventListener("load", function () {
+    if (navigator.onLine) { loaded = true; setTimeout(hide, 600); setTimeout(subscribePush, 3000); }
+  });
   retry.addEventListener("click", start);
   window.addEventListener("offline", offline);
   window.addEventListener("online", start);
   start();
 
-  // app icon badge = your price alerts that have hit (needs one tap to allow; iOS shows badges only with that)
+  // notifications + icon badge (hit price alerts): one tap to allow, as iOS requires
   var canBadge = "setAppBadge" in navigator && "Notification" in window;
+  var canPush = "Notification" in window && "serviceWorker" in navigator && "PushManager" in window;
   function askBadge() {
-    if (!canBadge || get(ASK) || Notification.permission !== "default") { return; }
+    if (!(canBadge || canPush) || get(ASK) || Notification.permission !== "default") { return; }
     setTimeout(function () { $("badge").style.display = "block"; }, 4000);
+  }
+  // hand this phone's notification address to the app once (it saves it for the GitHub alert jobs)
+  var b64 = function (str) { return btoa(unescape(encodeURIComponent(str))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+  var keyBytes = function (s) {
+    var raw = atob((s + "===".slice((s.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/")), out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) { out[i] = raw.charCodeAt(i); }
+    return out;
+  };
+  var pushTried = false;
+  function subscribePush() {
+    if (!canPush || Notification.permission !== "granted" || pushTried) { return; }
+    pushTried = true;
+    navigator.serviceWorker.ready.then(function (reg) {
+      return reg.pushManager.getSubscription().then(function (s) {
+        return s || reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: keyBytes(PUSH_KEY)});
+      });
+    }).then(function (s) {
+      var j = s && s.toJSON ? s.toJSON() : null;
+      if (!j || !j.endpoint || get(PUSHED) === j.endpoint) { return; }
+      frame.src = url + "&push=" + b64(JSON.stringify({endpoint: j.endpoint, keys: j.keys}));   // one reload, once
+    }).catch(function () {});
   }
   $("bno").addEventListener("click", function () { put(ASK, "no"); $("badge").style.display = "none"; });
   $("byes").addEventListener("click", function () {
     put(ASK, "yes"); $("badge").style.display = "none";
-    try { Notification.requestPermission().then(setBadge); } catch (e) {}
+    try { Notification.requestPermission().then(function () { setBadge(); subscribePush(); }); } catch (e) {}
   });
   function setBadge() {
     if (!canBadge || Notification.permission !== "granted") { return; }
@@ -150,6 +176,7 @@
   window.addEventListener("message", function (ev) {
     if (!ORIGIN.test(ev.origin) || !ev.data) { return; }
     var d = ev.data;
+    if (d.type === "sa-push-ok") { put(PUSHED, String(d.e || "")); return; }
     if (d.type === "sa-page") { put(PAGE, JSON.stringify({p: String(d.p || ""), s: String(d.s || ""), t: Date.now()})); return; }
     if (d.type === "sa-snap") {
       var q = (d.q || []).slice(0, 4).map(function (x) { return {name: String(x.name || ""), last: Number(x.last), pct: Number(x.pct)}; })
