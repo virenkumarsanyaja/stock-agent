@@ -129,6 +129,23 @@
     retry.className = "on";
     splash.classList.remove("gone");
   }
+  // iOS turns a left-edge swipe into Back. Keep two steps of our own on top of the history, so Back never reaches the
+  // app frame (which reloaded the app on an older page, or on Market) and never leaves the app: put the step back and
+  // open the side menu instead. Fast repeated swipes land on the second step, so none slips through.
+  var APP_ORIGIN = APP.replace(/\/$/, "");
+  function guard() {
+    var g = (history.state && history.state.sa) || 0;
+    for (var i = g; i < 2; i++) { try { history.pushState({sa: i + 1}, ""); } catch (e) {} }
+    guardLen = history.length;
+  }
+  var guardLen = 0;
+  window.addEventListener("popstate", function () {
+    guard();
+    try { frame.contentWindow.postMessage({type: "sa-menu"}, APP_ORIGIN); } catch (e) {}
+  });
+  // if a step from inside the app slipped in above ours, put ours back on top
+  setInterval(function () { if (history.length !== guardLen) { try { history.replaceState(null, ""); } catch (e) {} guard(); } }, 1000);
+  guard();
   frame.addEventListener("load", function () {
     if (navigator.onLine) { loaded = true; setTimeout(hide, 600); setTimeout(subscribePush, 3000); }
   });
