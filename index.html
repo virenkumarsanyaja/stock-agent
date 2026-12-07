@@ -99,7 +99,13 @@
   }
   showSnap();
 
-  var loaded = false, timers = [];
+  var loaded = false, timers = [], everSet = false;
+  // reload the app frame without adding a history step (iOS turns a left-edge swipe into Back through those steps)
+  function load(u) {
+    if (everSet) { try { frame.contentWindow.location.replace(u); return; } catch (e) {} }
+    everSet = true;
+    frame.src = u;
+  }
   var hide = function () { splash.classList.add("gone"); askBadge(); };
   function start() {
     loaded = false;
@@ -108,7 +114,7 @@
     $("bar").style.display = ""; retry.className = ""; open.style.display = "none";
     if (!navigator.onLine) { offline(); return; }
     msg.textContent = "Loading…";
-    frame.src = url;
+    load(url);
     timers.push(setTimeout(function () {   // free hosting may be asleep: say so instead of a blank screen
       if (!loaded) { msg.textContent = "Waking the app up. The first open after a quiet spell takes about 30 seconds."; open.style.display = "block"; }
     }, 6000));
@@ -156,7 +162,7 @@
     }).then(function (s) {
       var j = s && s.toJSON ? s.toJSON() : null;
       if (!j || !j.endpoint || get(PUSHED) === j.endpoint) { return; }
-      frame.src = url + "&push=" + b64(JSON.stringify({endpoint: j.endpoint, keys: j.keys}));   // one reload, once
+      load(url + "&push=" + b64(JSON.stringify({endpoint: j.endpoint, keys: j.keys})));   // one reload, once
     }).catch(function () {});
   }
   $("bno").addEventListener("click", function () { put(ASK, "no"); $("badge").style.display = "none"; });
